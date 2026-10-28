@@ -222,7 +222,9 @@ ramips_setup_macs()
 	zyxel,keenetic-extra-ii)
 		wan_mac=$(macaddr_add "$(mtd_get_mac_binary factory 0x4)" 1)
 		;;
-	huasifei,shf280)
+	huasifei,shf280|\
+	huasifei,shf283|\
+	huasifei,shf285)
 		# DTS: eth0 (lan) = factory 0x4 + 1; WAN = eth0 + 1 (factory + 2)
 		wan_mac=$(macaddr_add "$(mtd_get_mac_binary factory 0x4)" 2)
 		;;
