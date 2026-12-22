@@ -963,7 +963,7 @@ define Device/huasifei_shf283
   DEVICE_MODEL := SHF283
   DEVICE_PACKAGES := kmod-usb2 kmod-usb-ohci kmod-usb-serial kmod-usb-net-qmi-wwan uqmi kmod-usb-serial-option \
   kmod-usb-net-cdc-ether kmod-usb-net-rndis kmod-usb-net-cdc-ncm kmod-usb-net-cdc-mbim \
-  luci-app-qmodem luci-app-qmodem-mwan luci-light kmod-ipt-offload kmod-nf-flow iptables-mod-offload atenl
+  luci-app-qmodem luci-app-qmodem-mwan luci-light kmod-nft-offload kmod-nf-flow kmod-nf-conntrack kmod-nft-nat atenl
   SUPPORTED_DEVICES += huasifei,shf283
 endef
 TARGET_DEVICES += huasifei_shf283
@@ -974,7 +974,7 @@ define Device/huasifei_shf285
   DEVICE_MODEL := SHF285
   DEVICE_PACKAGES := kmod-usb2 kmod-usb-ohci kmod-usb-serial kmod-usb-net-qmi-wwan uqmi kmod-usb-serial-option \
   kmod-usb-net-cdc-ether kmod-usb-net-rndis kmod-usb-net-cdc-ncm kmod-usb-net-cdc-mbim \
-  luci-app-qmodem luci-app-qmodem-mwan luci-light kmod-ipt-offload kmod-nf-flow iptables-mod-offload atenl
+  luci-app-qmodem luci-app-qmodem-mwan luci-light kmod-nft-offload kmod-nf-flow kmod-nf-conntrack kmod-nft-nat atenl
   SUPPORTED_DEVICES += huasifei,shf285
 endef
 TARGET_DEVICES += huasifei_shf285
@@ -983,7 +983,7 @@ define Device/huasifei_shf280
   IMAGE_SIZE := 16064k
   DEVICE_VENDOR := Huasifei
   DEVICE_MODEL := SHF280
-  DEVICE_PACKAGES := kmod-usb2 kmod-usb-ohci luci-light kmod-ipt-offload kmod-nf-flow iptables-mod-offload atenl
+  DEVICE_PACKAGES := kmod-usb2 kmod-usb-ohci luci-light kmod-nft-offload kmod-nf-flow kmod-nf-conntrack kmod-nft-nat atenl
   SUPPORTED_DEVICES += huasifei,shf280
 endef
 TARGET_DEVICES += huasifei_shf280
