@@ -1,0 +1,16 @@
+Subject: 扫描客户端一次写入完整请求，避免 SHF285 开机扫描时收到 SIGPIPE
+
+diff --git a/application/modem_scan/src/modem_scanc.c b/application/modem_scan/src/modem_scanc.c
+index c736c19..cb67491 100644
+--- a/application/modem_scan/src/modem_scanc.c
++++ b/application/modem_scan/src/modem_scanc.c
+@@ -48,7 +48,8 @@ static int send_request(const char *line)
+ 		usleep(100000);
+ 	}
+ 
+-	if (write(fd, line, strlen(line)) < 0 || write(fd, "\n", 1) < 0) {
++	/* The daemon reads one request and can close before a second write. */
++	if (write(fd, line, strlen(line)) != (ssize_t)strlen(line)) {
+ 		perror("write");
+ 		close(fd);
+ 		return 1;

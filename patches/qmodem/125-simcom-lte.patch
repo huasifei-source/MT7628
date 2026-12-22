@@ -1,0 +1,107 @@
+Subject: 识别 SIM7600A 系列 QMI 接口，修复 SIMCom 拨号状态判断
+
+diff --git a/application/qmodem/files/usr/share/qmodem/modem_dial.sh b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
+index 307b6ca..eaa2f5e 100755
+--- a/application/qmodem/files/usr/share/qmodem/modem_dial.sh
++++ b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
+@@ -657,15 +657,16 @@ check_ip()
+         if [ -n "$ipaddr" ];then
+             ipv6=$(echo $ipaddr | grep -oE "\b([0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}\b")
+             ipv4=$(get_cgpaddr_ipv4 "$ipaddr")
+-            if [ "$manufacturer" = "simcom" ];then
+-                ipv4=$(echo $ipaddr | grep -oE "\b([0-9]{1,3}\.){3}[0-9]{1,3}\b" | grep -v "0\.0\.0\.0" | head -n 1)
+-                ipv6=$(echo $ipaddr | grep -oE "\b([0-9a-fA-F]{0,4}.){2,7}[0-9a-fA-F]{0,4}\b")
++            if [ "$manufacturer" = "simcom" ]; then
++                # A76XX can return IPv6 as 16 decimal octets. Ignore unset addresses.
++                case "$ipv6" in
++                    *[1-9a-fA-F]*) ;;
++                    *)
++                        ipv6=$(printf '%s\n' "$ipaddr" | tr -d '" \t\r' | tr ',' '\n' |
++                            grep -E '^([0-9]{1,3}\.){15}[0-9]{1,3}$' | grep '[1-9]' | head -n 1)
++                        ;;
++                esac
+             fi
+-            # disallow_ipv4="0.0.0.0"
+-            # #remove the disallow ip
+-            # if [[ "$ipv4" == *"$disallow_ipv4"* ]];then
+-            #     ipv4=""
+-            # fi
+             connection_status=0
+             if [ -n "$ipv4" ];then
+                 connection_status=1
+diff --git a/application/qmodem/files/usr/share/qmodem/modem_support.json b/application/qmodem/files/usr/share/qmodem/modem_support.json
+index f81971f..163ec91
+--- a/application/qmodem/files/usr/share/qmodem/modem_support.json
++++ b/application/qmodem/files/usr/share/qmodem/modem_support.json
+@@ -1214,6 +1214,30 @@
+                     "rndis"
+                 ]
+             },
++            "simcom_sim7600a": {
++                "manufacturer_id": "1e0e",
++                "manufacturer": "simcom",
++                "platform": "qualcomm",
++                "data_interface": "usb",
++                "pdp_index": "1",
++                "wcdma_band": "2/5",
++                "lte_band": "2/4/12",
++                "modes": [
++                    "qmi"
++                ]
++            },
++            "simcom_sim7600a-h": {
++                "manufacturer_id": "1e0e",
++                "manufacturer": "simcom",
++                "platform": "qualcomm",
++                "data_interface": "usb",
++                "pdp_index": "1",
++                "wcdma_band": "2/5",
++                "lte_band": "2/4/12",
++                "modes": [
++                    "qmi"
++                ]
++            },
+             "a7605c": {
+                 "manufacturer_id": "1a0e",
+                 "manufacturer": "simcom",
+diff --git a/application/qmodem/files/usr/share/qmodem/vendor/simcom.sh b/application/qmodem/files/usr/share/qmodem/vendor/simcom.sh
+index a8219c3..9c6c4f7
+--- a/application/qmodem/files/usr/share/qmodem/vendor/simcom.sh
++++ b/application/qmodem/files/usr/share/qmodem/vendor/simcom.sh
+@@ -27,10 +27,16 @@ set_imei(){
+ # $2:平台
+ get_mode()
+ {
+-    case "$platform" in
+-        "qualcomm")
++    local available_modes mode
++    available_modes=$(uci -q get "qmodem.$config_section.modes")
++    case "$platform:$available_modes" in
++        "qualcomm:qmi")
++            # SIM7600A-H has a QMI interface but rejects AT+CUSBCFG?.
++            mode=$(get_driver)
++            json_add_int disable_mode_btn 1
++        ;;
++        qualcomm:*)
+             local mode_num=$(cmd_cusbcfg_query "$at_port" | grep "USBID: " | sed 's/USBID: 0X1E0E,0X//g' | sed 's/\r//g')
+-            local mode
+             pcie_cfg=$(cmd_cpciemode_query "$at_port")
+             pcie_mode=$(echo "$pcie_cfg"|grep +CPCIEMODE: |cut -d':' -f2|xargs)
+             if [ "$pcie_mode" = "EP" ] && [ "$mode_num" = "902B" ]; then
+@@ -43,7 +49,7 @@ get_mode()
+                 *) mode="${mode_num}" ;;
+             esac
+         ;;
+-        "lte")
++        lte:*)
+             config=$(cmd_myconfig_query "$at_port" | grep "MYCONFIG: " | sed 's/\r//g')
+             param1=$(echo "$config" | cut -d',' -f2 | xargs)
+             param2=$(echo "$config" | cut -d',' -f3 | xargs)
+@@ -58,7 +64,6 @@ get_mode()
+             mode="${mode_num}"
+         ;;
+     esac
+-    available_modes=$(uci -q get qmodem.$config_section.modes)
+     json_add_object "mode"
+     for available_mode in $available_modes; do
+         if [ "$mode" = "$available_mode" ]; then
