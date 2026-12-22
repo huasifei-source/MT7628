@@ -52,6 +52,7 @@
 
 	gpio-export {
 		compatible = "gpio-export";
+		#size-cells = <0>;
 
 		power_lte {
 			gpio-export,name = "power_lte";
@@ -79,11 +80,15 @@
 
 &wmac {
 	status = "okay";
+
+	mediatek,mtd-eeprom = <&factory 0x0>;
 };
 
 &ethernet {
-	mtd-mac-address = <&factory 0x4>;
-	mtd-mac-address-increment = <1>;   /* eth0 = wifi base + 1 (lan), wan = +2 via 02_network */
+	/* eth0 = wifi base (factory 0x4) + 1 (lan), wan = +2 via 02_network */
+	nvmem-cells = <&macaddr_factory_4>;
+	nvmem-cell-names = "mac-address";
+	mac-address-increment = <1>;
 };
 
 &ehci {
@@ -130,5 +135,15 @@
 				reg = <0x50000 0xfb0000>;
 			};
 		};
+	};
+};
+
+&factory {
+	compatible = "nvmem-cells";
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	macaddr_factory_4: macaddr@4 {
+		reg = <0x4 0x6>;
 	};
 };

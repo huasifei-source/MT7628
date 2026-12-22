@@ -81,13 +81,16 @@
 
 &wmac {
 	status = "okay";
+
+	mediatek,mtd-eeprom = <&factory 0x0>;
 };
 
 &ethernet {
 	/* factory 0x4 is the WiFi MAC; wired base = WiFi + 1 (matches
 	 * the MAC Breed reports for the stock firmware). */
-	mtd-mac-address = <&factory 0x4>;
-	mtd-mac-address-increment = <1>;
+	nvmem-cells = <&macaddr_factory_4>;
+	nvmem-cell-names = "mac-address";
+	mac-address-increment = <1>;
 };
 
 &ehci {
@@ -134,5 +137,15 @@
 				reg = <0x50000 0xfb0000>;
 			};
 		};
+	};
+};
+
+&factory {
+	compatible = "nvmem-cells";
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	macaddr_factory_4: macaddr@4 {
+		reg = <0x4 0x6>;
 	};
 };
