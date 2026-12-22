@@ -1,0 +1,58 @@
+Subject: 识别 FG132 的 0112 QMI 和 0118 ECM 数据口
+
+diff --git a/application/qmodem/files/usr/share/qmodem/modem_port_rule.json b/application/qmodem/files/usr/share/qmodem/modem_port_rule.json
+index 5771d75..4f99486 100644
+--- a/application/qmodem/files/usr/share/qmodem/modem_port_rule.json
++++ b/application/qmodem/files/usr/share/qmodem/modem_port_rule.json
+@@ -59,6 +59,16 @@
+                 "name": "rg801",
+                 "option_driver": 1
+             },
++            "2cb7:0112": {
++                "name": "fg132-rmnet",
++                "mode": "qmi",
++                "option_driver": 1
++            },
++            "2cb7:0118": {
++                "name": "fg132-ecm",
++                "mode": "ecm",
++                "option_driver": 1
++            },
+             "1782:4039": {
+                 "name": "nu313-m2",
+                 "mode": "ecm",
+diff --git a/application/qmodem/files/usr/share/qmodem/modem_support.json b/application/qmodem/files/usr/share/qmodem/modem_support.json
+index f81971f..51e73ae 100644
+--- a/application/qmodem/files/usr/share/qmodem/modem_support.json
++++ b/application/qmodem/files/usr/share/qmodem/modem_support.json
+@@ -840,6 +840,30 @@
+                     "ncm"
+                 ]
+             },
++            "fg132": {
++                "id": "2cb7:0112",
++                "manufacturer_id": "2cb7",
++                "manufacturer": "fibocom",
++                "platform": "unisoc",
++                "data_interface": "usb",
++                "pdp_index": "1",
++                "modes": [
++                    "ecm",
++                    "qmi"
++                ]
++            },
++            "fg132-gl": {
++                "id": "2cb7:0118",
++                "manufacturer_id": "2cb7",
++                "manufacturer": "fibocom",
++                "platform": "unisoc",
++                "data_interface": "usb",
++                "pdp_index": "1",
++                "modes": [
++                    "ecm",
++                    "qmi"
++                ]
++            },
+             "fm650-cn": {
+                 "manufacturer_id": "2cb7",
+                 "manufacturer": "fibocom",

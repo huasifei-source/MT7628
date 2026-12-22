@@ -782,6 +782,10 @@ sub update_feed($$$$)
 	my $name=shift;
 	my $src=shift;
 	my $force_update=shift;
+	# Keep local QModem patches out of git pull, including during update -a.
+	if ($name eq 'qmodem' && -e './feeds/qmodem/.git') {
+		system('./scripts/qmodem-patches', 'revert') == 0 or return 1;
+	}
 	my $force_relocate=update_location( $name, "@$src" );
 	my $rv=0;
 
@@ -806,6 +810,10 @@ sub update_feed($$$$)
 			last;
 		}
 		$failed = 0;
+	}
+	# Restore the patches on the old checkout too if fetching failed.
+	if ($name eq 'qmodem' && -e './feeds/qmodem/.git') {
+		system('./scripts/qmodem-patches', 'apply') == 0 or return 1;
 	}
 	$failed and do {
 		warn "failed.\n";

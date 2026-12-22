@@ -1,0 +1,45 @@
+Subject: 避免重新枚举后旧的移除事件禁用新设备或取消扫描
+
+diff --git a/application/modem_scan/src/modem_scand.c b/application/modem_scan/src/modem_scand.c
+index 32e49fa..14abca2 100644
+--- a/application/modem_scan/src/modem_scand.c
++++ b/application/modem_scan/src/modem_scand.c
+@@ -1279,10 +1279,26 @@ static void remove_modem(const char *section)
+ 	log_msg(LOG_L_INFO, "removed modem section=%s", section);
+ }
+ 
++static int slot_present(const char *slot)
++{
++	char path[256];
++
++	snprintf(path, sizeof(path), QMODEM_SYSFS_ROOT "/bus/usb/devices/%s", slot);
++	if (is_dir(path))
++		return 1;
++	snprintf(path, sizeof(path), QMODEM_SYSFS_ROOT "/bus/pci/devices/%s", slot);
++	return is_dir(path);
++}
++
+ static void disable_slot(const char *slot)
+ {
+ 	char section[128], key[256];
+ 	char *argv_reorder[] = { "uci", "-q", "reorder", key, NULL };
++	/* The slot may have returned while a delayed disable was queued. */
++	if (slot_present(slot)) {
++		log_msg(LOG_L_INFO, "skip disable: slot=%s is present", slot);
++		return;
++	}
+ 	section_from_slot(slot, section, sizeof(section));
+ 	config_lock();
+ 	snprintf(key, sizeof(key), "qmodem.%s=1", section);
+@@ -1452,6 +1468,11 @@ static int enqueue_event_ex(enum event_type type, const char *arg, const char *s
+         if (associated<0) { log_msg(LOG_L_ERR,"ambiguous associated USB slot=%s",arg); return -1; }
+         if (associated) { arg=owner; if (type==EV_ADD) slot_type="pcie"; }
+     }
++	/* A stale remove must not cancel the new add or advance its generation. */
++	if (type == EV_DISABLE && slot_present(arg)) {
++		log_msg(LOG_L_INFO, "skip disable: slot=%s is present", arg);
++		return 1;
++	}
+ 	struct event *e = calloc(1, sizeof(*e));
+ 	if (!e)
+ 		return -1;

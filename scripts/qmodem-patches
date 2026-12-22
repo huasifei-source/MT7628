@@ -1,0 +1,45 @@
+#!/bin/sh
+# Apply independent patches without changing the feed's Git index.
+set -eu
+cd "$(dirname "$0")/.."
+patches="$PWD/patches/qmodem"
+action=${1:-apply}
+case "$action" in
+	apply|revert) ;;
+	*) echo "Usage: $0 [apply|revert]" >&2; exit 2 ;;
+esac
+
+if [ ! -e feeds/qmodem/.git ]; then
+	echo "QModem feed missing. Run ./scripts/feeds update qmodem first." >&2
+	exit 1
+fi
+cd feeds/qmodem
+if [ "$action" = revert ] && [ -z "$(git status --porcelain)" ]; then
+	exit 0
+fi
+
+# Check the whole series before writing. A reverse match in the index
+# means the change came from upstream (or was staged by the developer).
+set --
+for patch in "$patches"/*.patch; do
+	[ -f "$patch" ] || continue
+	if git apply --check -R "$patch" 2>/dev/null; then
+		[ "$action" = revert ] || continue
+		git apply --cached --check -R "$patch" 2>/dev/null && continue
+		set -- "$patch" "$@"
+	elif git apply --check "$patch"; then
+		[ "$action" = apply ] || continue
+		set -- "$@" "$patch"
+	else
+		echo "QModem patch conflict: ${patch##*/} (feed $(git rev-parse --short HEAD))" >&2
+		exit 1
+	fi
+done
+
+[ "$#" -gt 0 ] || exit 0
+echo "QModem: $action $# patches"
+if [ "$action" = revert ]; then
+	cat "$@" | git apply --whitespace=nowarn -R
+else
+	cat "$@" | git apply
+fi

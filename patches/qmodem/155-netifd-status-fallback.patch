@@ -1,0 +1,47 @@
+Subject: AT 未返回地址时回退检查双栈接口、IPv6 委派前缀和数据网卡
+
+diff --git a/application/qmodem/files/usr/share/qmodem/generic.sh b/application/qmodem/files/usr/share/qmodem/generic.sh
+index eb9d532..6217312 100755
+--- a/application/qmodem/files/usr/share/qmodem/generic.sh
++++ b/application/qmodem/files/usr/share/qmodem/generic.sh
+@@ -632,9 +632,40 @@ get_connect_status()
+             fi
+         done
+     fi
++    if [ "$connect_status" != "Yes" ] && [ -n "${config_section:-}" ] && qmodem_data_ready "$config_section"; then
++        connect_status="Yes"
++    fi
+     add_plain_info_entry "connect_status" "$connect_status" "Connect Status"
+ }
+ 
++# RNDIS/ECM/QMI may have a DHCP lease even when the AT port is busy.
++qmodem_data_ready()
++{
++    local section="$1" name iface status key device
++    name=$(uci -q get "qmodem.$section.alias")
++    [ -n "$name" ] && [ "$name" != "-" ] || name="$section"
++
++    for iface in "$name" "${name}v6"; do
++        status=$(ubus call "network.interface.$iface" status 2>/dev/null) || continue
++        [ "$(jsonfilter -s "$status" -e '@.up')" = "true" ] || continue
++        for key in ipv4-address ipv6-address ipv6-prefix; do
++            [ -n "$(jsonfilter -s "$status" -e "@[\"$key\"][0].address" 2>/dev/null)" ] && return 0
++        done
++    done
++
++    # Older configurations may only identify the data device in UCI.
++    device=$(uci -q get "network.$name.device") || device=$(uci -q get "network.$name.ifname")
++    if [ -z "$device" ]; then
++        for iface in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)\.modem_config='$section'$/\1/p"); do
++            device=$(uci -q get "network.$iface.device") || device=$(uci -q get "network.$iface.ifname")
++            [ -n "$device" ] && break
++        done
++    fi
++    [ -n "$device" ] || return 1
++    ip -4 addr show dev "$device" 2>/dev/null | grep -q 'inet ' ||
++        ip -6 addr show dev "$device" 2>/dev/null | grep -q 'inet6 .*scope global'
++}
++
+ #获取移远模组信息
+ # $1:AT串口
+ # $2:平台

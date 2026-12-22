@@ -1,1 +1,2 @@
 * -text
+patches/qmodem/*.patch whitespace=-space-before-tab,-trailing-space

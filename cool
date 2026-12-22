@@ -43,6 +43,9 @@ apply_patches() {
         cp -rpf "${patches_dir}/feeds/." ./feeds/
         echo "  [patch] applied"
     fi
+    if [ -d ./feeds/qmodem ] || grep -q '^CONFIG_PACKAGE_qmodem=[ym]$' "$CONFIG_FILE"; then
+        ./scripts/qmodem-patches apply
+    fi
 }
 
 
