@@ -1,0 +1,71 @@
+Subject: 区分多网口和网口未就绪，限制拨号准备阶段日志增长
+
+diff --git a/application/qmodem/files/usr/share/qmodem/modem_dial.sh b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
+index 307b6ca..d0b8ad3 100755
+--- a/application/qmodem/files/usr/share/qmodem/modem_dial.sh
++++ b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
+@@ -556,7 +556,8 @@ update_config()
+             config_get pincode $modem_config pincode
+             ;;
+     esac
+-    modem_netcard=$("${SCRIPT_DIR}/modem_netdev.sh" "$modem_config")
++    netdev_status=0
++    modem_netcard=$("${SCRIPT_DIR}/modem_netdev.sh" "$modem_config" --dial-status) || netdev_status=$?
+     interface_name=$modem_config
+     [ -n "$alias" ] && [ "$alias" != "-" ] && interface_name=$alias
+     interface6_name=${interface_name}v6
+@@ -608,8 +609,21 @@ check_dial_prepare()
+     fi
+     if [ -n "$modem_netcard" ] && [ -d "/sys/class/net/$modem_netcard" ];then
+         netdev_fullfill=1
++        last_netdev_wait=""
+     else
++        local reason
+         netdev_fullfill=0
++        if [ "${netdev_status:-0}" = 3 ]; then
++            reason="multiple modem netdevs under $modem_path"
++        elif [ -z "$modem_netcard" ]; then
++            reason="no usable modem netdev under $modem_path"
++        else
++            reason="modem netdev $modem_netcard does not exist in /sys/class/net"
++        fi
++        if [ "$reason" != "${last_netdev_wait:-}" ]; then
++            m_debug "$reason"
++            last_netdev_wait="$reason"
++        fi
+     fi
+ 
+     if [ "$enable_dial" = "1" ] && [ "$sim_fullfill" = "1" ] && [ "$state" != "disabled" ] && [ "$global_dial" != 0 ];then
+@@ -1053,6 +1067,7 @@ dial(){
+         sleep 5
+         update_config
+         [ "$state" != disabled ] && [ "$enable_dial" = 1 ] && [ "$global_dial" != 0 ] || return 1
++        check_logfile_line
+         check_dial_prepare
+         dial_prepare=$?
+     done
+@@ -1756,6 +1771,7 @@ check_logfile_line()
+     local line=$(wc -l $log_file | awk '{print $1}')
+     if [ $line -gt 300 ];then
+         echo "" > $log_file
++        last_netdev_wait=""
+         m_debug  "log file line is over 300,clear it"
+     fi
+ }
+diff --git a/application/qmodem/files/usr/share/qmodem/modem_netdev.sh b/application/qmodem/files/usr/share/qmodem/modem_netdev.sh
+index 964cdcc..306ba4b 100755
+--- a/application/qmodem/files/usr/share/qmodem/modem_netdev.sh
++++ b/application/qmodem/files/usr/share/qmodem/modem_netdev.sh
+@@ -20,7 +20,11 @@ endpoints="$(find "$path" -name net -type d 2>/dev/null |
+     done)"
+ # Independent endpoints remain ambiguous; never select by find order.
+ [ -n "$endpoints" ] || exit 1
+-[ "$(printf '%s\n' "$endpoints" | wc -l)" = 1 ] || exit 1
++if [ "$(printf '%s\n' "$endpoints" | wc -l)" != 1 ]; then
++    # Only the dialer requests a distinct status for conflicting candidates.
++    [ "${2:-}" = "--dial-status" ] && exit 3
++    exit 1
++fi
+ endpoint="$endpoints"
+ case "$endpoint" in ''|*[!A-Za-z0-9_.:-]*|lo|br-*|bqm*) exit 1;; esac
+ printf '%s\n' "$endpoint"

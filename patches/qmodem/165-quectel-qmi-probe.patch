@@ -1,0 +1,31 @@
+Subject: 仅对 2c7c:0125 按接口描述符匹配 QMI，跳过双端点 DIAG
+
+diff --git a/driver/quectel_QMI_WWAN/src/qmi_wwan_q.c b/driver/quectel_QMI_WWAN/src/qmi_wwan_q.c
+index b156134..baf084b 100644
+--- a/driver/quectel_QMI_WWAN/src/qmi_wwan_q.c
++++ b/driver/quectel_QMI_WWAN/src/qmi_wwan_q.c
+@@ -2578,7 +2578,11 @@ static const struct driver_info qmi_wwan_raw_ip_info_sdx55 = {
+ static const struct usb_device_id products[] = {
+ 	{ QMI_FIXED_INTF(0x05C6, 0x9003, 4) },  /* Quectel UC20 */
+ 	{ QMI_FIXED_INTF(0x05C6, 0x9215, 4) },  /* Quectel EC20 (MDM9215) */
+-	{ QMI_FIXED_RAWIP_INTF(0x2C7C, 0x0125, 4, mdm9x07) },  /* Quectel EC20 (MDM9X07)/EC25/EG25 */
++	{	/* Quectel EC20 (MDM9X07)/EC25/EG25 can move the QMI function. */
++		USB_DEVICE_AND_INTERFACE_INFO(0x2c7c, 0x0125, USB_CLASS_VENDOR_SPEC,
++					      USB_SUBCLASS_VENDOR_SPEC, 0xff),
++		.driver_info = (unsigned long)&qmi_wwan_raw_ip_info_mdm9x07,
++	},
+ 	{ QMI_FIXED_RAWIP_INTF(0x2C7C, 0x0121, 4, mdm9x07) },  /* Quectel EC21 */
+ 	{ QMI_FIXED_RAWIP_INTF(0x2C7C, 0x030E, 4, mdm9x07) },  /* Quectel EM05G */
+ 	{ QMI_FIXED_RAWIP_INTF(0x2C7C, 0x0191, 4, mdm9x07) },  /* Quectel EG91 */
+@@ -2630,6 +2634,11 @@ static int qmi_wwan_probe(struct usb_interface *intf,
+ 		return -ENODEV;
+ 	}
+ 
++	/* On 2c7c:0125 DIAG shares ff/ff/ff with QMI but has two endpoints. */
++	if (id->idVendor == 0x2c7c && id->idProduct == 0x0125 &&
++	    intf->cur_altsetting->desc.bNumEndpoints == 2)
++		return -ENODEV;
++
+ 	return usbnet_probe(intf, id);
+ }
+ 
