@@ -1,0 +1,206 @@
+Subject: 按型号识别 SIM7600CE-L1S，修正 QMI 双栈 PDP 和 CNBP 锁频
+
+diff --git a/application/qmodem/files/usr/share/qmodem/modem_dial.sh b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
+index 307b6ca..aafef89 100755
+--- a/application/qmodem/files/usr/share/qmodem/modem_dial.sh
++++ b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
+@@ -1213,8 +1213,49 @@ mhi_dial()
+     qmi_dial
+ }
+ 
++# With automatic APN, quectel-CM-M -4 -6 starts both WDS clients but
++# leaves the stored PDP type alone. A factory IP profile rejects IPv6 (231).
++sim7600ce_prepare_dualstack()
++{
++    local attempt context saved_apn wrote=0
++    # CM takes care of the profile when an explicit APN is supplied.
++    [ -z "$apn" ] || return 0
++    case "$pdp_index" in [1-9]) ;; *) return 1 ;; esac
++
++    for attempt in 1 2 3; do
++        [ "$attempt" = 1 ] || sleep 1
++        context=$(cmd_dial_command "$at_port" 'AT+CGDCONT?' | awk -F'"' -v cid="$pdp_index" '
++            /^\+CGDCONT:/ {
++                gsub(/[[:space:]]/, "", $1)
++                if ($1 == "+CGDCONT:" cid "," && NF >= 5 && $4 ~ /^[a-zA-Z0-9_.-]*$/) {
++                    print toupper($2) "," $4
++                    exit
++                }
++            }')
++        case "$context" in
++            IPV4V6,*) return 0 ;;
++            IP,*|IPV6,*)
++                [ "$wrote" = 0 ] && [ "$attempt" != 3 ] || continue
++                # A hot swap can leave the previous slot profile in UCI.
++                cmd_dial_command "$at_port" 'AT+CGMM' | tr -d '\r' |
++                    grep -iqx 'SIMCOM_SIM7600CE-L1S' || continue
++                saved_apn=${context#*,}
++                wrote=1
++                m_debug "SIM7600CE-L1S: switching CID $pdp_index to IPV4V6"
++                cmd_dial_command "$at_port" "AT+CGDCONT=$pdp_index,\"IPV4V6\",\"$saved_apn\"" >/dev/null
++                ;;
++        esac
++    done
++    return 1
++}
++
+ qmi_dial()
+ {
++    if [ "$manufacturer:$driver:$pdp_type" = "simcom:qmi:ipv4v6" ] &&
++       [ "$(uci -q get "qmodem.$modem_config.name")" = "simcom_sim7600ce-l1s" ]; then
++        sim7600ce_prepare_dualstack ||
++            m_debug "SIM7600CE-L1S: could not confirm IPV4V6 on CID $pdp_index, continuing QMI dial"
++    fi
+     cmd_line="quectel-CM"
+     [ -e "/usr/bin/quectel-CM-M" ] && cmd_line="quectel-CM-M" && tom_modified=1
+     case $pdp_type in
+diff --git a/application/qmodem/files/usr/share/qmodem/modem_support.json b/application/qmodem/files/usr/share/qmodem/modem_support.json
+index f81971f..55916ef
+--- a/application/qmodem/files/usr/share/qmodem/modem_support.json
++++ b/application/qmodem/files/usr/share/qmodem/modem_support.json
+@@ -1228,6 +1228,18 @@
+                     "auto"
+                 ]
+             },
++            "simcom_sim7600ce-l1s": {
++                "manufacturer_id": "1e0e",
++                "manufacturer": "simcom",
++                "platform": "qualcomm",
++                "data_interface": "usb",
++                "pdp_index": "1",
++                "wcdma_band": "1/8",
++                "lte_band": "1/3/5/8/38/39/40/41",
++                "modes": [
++                    "qmi"
++                ]
++            },
+             "simcom_d8200g": {
+                 "manufacturer_id": "1a0e",
+                 "manufacturer": "simcom",
+diff --git a/application/qmodem/files/usr/share/qmodem/vendor/simcom.sh b/application/qmodem/files/usr/share/qmodem/vendor/simcom.sh
+index a8219c3..b75dacd
+--- a/application/qmodem/files/usr/share/qmodem/vendor/simcom.sh
++++ b/application/qmodem/files/usr/share/qmodem/vendor/simcom.sh
+@@ -107,6 +107,11 @@ set_mode()
+ 
+ }
+ 
++is_sim7600ce()
++{
++    [ "$(uci -q get "qmodem.$config_section.name")" = "simcom_sim7600ce-l1s" ]
++}
++
+ #获取网络偏好
+ # $1:AT串口
+ get_network_prefer()
+@@ -124,7 +129,7 @@ get_network_prefer()
+     json_add_string 4G $network_prefer_4g
+     case $platform in
+         "qualcomm")
+-            json_add_string 5G $network_prefer_5g
++            is_sim7600ce || json_add_string 5G $network_prefer_5g
+         ;;
+     esac
+     json_close_array
+@@ -648,9 +653,87 @@ get_lockband_lte(){
+     json_close_object
+ }
+ 
++# SIM7600 uses three CNBP masks (GSM/WCDMA, LTE, TD-SCDMA).
++# The third field is not an extension of the LTE mask used on A76xx.
++sim7600ce_read_bands()
++{
++    local fields attempt
++    for attempt in 1 2; do
++        fields=$(cmd_cnbp_query "$at_port" | tr -d ' \t\r' | sed -n 's/^+CNBP://p' |
++            grep -E '^0[xX][[:xdigit:]]{1,16}(,0[xX][[:xdigit:]]{1,16}){2}$' | head -n 1)
++        [ -z "$fields" ] || break
++    done
++    [ -n "$fields" ] || return 1
++    ce_mode=${fields%%,*}
++    ce_lte=${fields#*,}
++    ce_lte=${ce_lte%%,*}
++    ce_tds=${fields##*,}
++}
++
++sim7600ce_mask()
++{
++    local band bit mask=0
++    case "$2" in ''|,*|*,|*,,*|*[!0-9,]*) return 1 ;; esac
++    for band in ${2//,/ }; do
++        case "$1:$band" in
++            UMTS:1) bit=22 ;;
++            UMTS:8) bit=49 ;;
++            LTE:1|LTE:3|LTE:5|LTE:8|LTE:38|LTE:39|LTE:40|LTE:41) bit=$((band - 1)) ;;
++            *) return 1 ;;
++        esac
++        mask=$((mask | (1 << bit)))
++    done
++    printf '0x%016X' "$mask"
++}
++
++sim7600ce_add_bands()
++{
++    local rat="$1" active="$2" bands band bit
++    bands=$(uci -q get "qmodem.$config_section.$3" | tr '/' ' ')
++    json_add_object "$rat"
++    json_add_array available_band
++    for band in $bands; do
++        add_avalible_band_entry "$band" "${rat}_B$band"
++    done
++    json_close_array
++    json_add_array lock_band
++    if [ -n "$active" ]; then
++        for band in $bands; do
++            bit=$(sim7600ce_mask "$rat" "$band") || continue
++            [ "$((active & bit))" -eq 0 ] || json_add_string "" "$band"
++        done
++    fi
++    json_close_array
++    json_close_object
++}
++
++set_lockband_sim7600ce()
++{
++    local ce_mode ce_lte ce_tds mask
++    mask=$(sim7600ce_mask "$band_class" "$lock_band") || return 1
++    cmd_cgmm "$at_port" | tr -d '\r' | grep -iqx 'SIMCOM_SIM7600CE-L1S' || return 1
++    sim7600ce_read_bands || return 1
++    case "$band_class" in
++        UMTS)
++            # Preserve GSM and CDMA when changing only the two UMTS bits.
++            ce_mode=$(printf '0x%016X' "$(((ce_mode & ~((1 << 22) | (1 << 49))) | mask))")
++            ;;
++        LTE) ce_lte=$mask ;;
++    esac
++    res=$(cmd_cnbp_set "$at_port" "$ce_mode,$ce_lte,$ce_tds")
++}
++
+ get_lockband()
+ {
+     json_add_object "lockband"
++    if is_sim7600ce; then
++        local ce_mode="" ce_lte="" ce_tds
++        sim7600ce_read_bands || m_debug "SIM7600CE-L1S: cannot read CNBP"
++        sim7600ce_add_bands UMTS "$ce_mode" wcdma_band
++        sim7600ce_add_bands LTE "$ce_lte" lte_band
++        json_close_object
++        return
++    fi
+     case "$platform" in
+         "qualcomm")
+             get_lockband_nr $at_port
+@@ -723,6 +806,13 @@ set_lockband()
+     #{"band_class":"UMTS","lock_band":"1,2,3"} or {"band_class":"LTE","lock_band":"1,2,3"}
+     band_class=$(echo $config | jq -r '.band_class')
+     lock_band=$(echo $config | jq -r '.lock_band')
++    if is_sim7600ce; then
++        set_lockband_sim7600ce || res="ERROR"
++        json_add_object "result"
++        json_add_string "set_lockband" "$res"
++        json_close_object
++        return
++    fi
+     case "$platform" in
+         "lte")
+             set_lockband_lte
