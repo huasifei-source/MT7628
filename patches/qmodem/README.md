@@ -41,5 +41,6 @@
 | 160 | 使用新版 `CONFIG_PACKAGE_qmodem_INCLUDE_vendor-qmi-wwan` 判断双驱动内置时的厂商 QMI 启动顺序 |
 | 165 | 移远 `qmi_wwan_q` 仅对 `2c7c:0125`（EC20 MDM9X07、EC25、EG25）按 `ff/ff/ff` 匹配，并跳过双端点 DIAG，避免在 RNDIS 模式下把移位串口当成 QMI 网卡。其他产品 ID 保持上游规则 |
 | 170 | 拨号准备阶段区分无可用网口、多网口冲突和设备消失。重复原因只记录一次，沿用现有的 300 行日志清理逻辑，保持多网口时等待的行为 |
+| 175 | 仅对 L2 数据模式（RNDIS/ECM/NCM，且 `protov6=dhcpv6`）设置 `sourcefilter=0`，在 `extend_prefix=1` 时启用 `odhcpd` 的 `ndp=relay`（WAN 侧 `ndproxy_routing=0`）并先重载 `odhcpd` 再拉起 IPv6 接口，卸载或切模式时按归属安全清理；不影响 QMI/MBIM/MHI/MTK PCIe 与纯 IPv4 拨号 |
 
 上游 `d25cb5e` 已支持无引号地址、逗号分隔的双栈地址及 16 字节十进制 IPv6，保留该解析流程。`fa92394` 将 USB 白名单限制到 AT 接口，保留网卡独立发现及语音端口分离。`5c724b2` 已处理扫描任务的先后顺序，仍需 140 处理设备已经回到同一插槽后才收到移除事件的情况。

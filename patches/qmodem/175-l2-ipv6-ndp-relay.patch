@@ -1,0 +1,205 @@
+Subject: L2 数据模式（RNDIS/ECM/NCM）启用 IPv6 非源过滤默认路由与 NDP 代理
+
+diff --git a/application/qmodem/files/usr/share/qmodem/modem_dial.sh b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
+index 307b6ca..b4744e3 100755
+--- a/application/qmodem/files/usr/share/qmodem/modem_dial.sh
++++ b/application/qmodem/files/usr/share/qmodem/modem_dial.sh
+@@ -739,6 +739,67 @@ remove_from_fw_zone()
+     return 0
+ }
+ 
++is_l2_netdev_driver()
++{
++    case "$driver" in
++        rndis|ecm|ncm) return 0 ;;
++        *) return 1 ;;
++    esac
++}
++
++has_qmodem_ndp_relay()
++{
++    uci -q show dhcp | grep -qE "^dhcp\.[^.]+\.qmodem_ndp_relay='1'$"
++}
++
++reload_odhcpd()
++{
++    [ -x /etc/init.d/odhcpd ] && /etc/init.d/odhcpd reload >/dev/null 2>&1 || true
++}
++
++enable_l2_ndp_relay()
++{
++    local changed=0
++    if [ "$(uci -q get dhcp.${interface6_name})" != "dhcp" ] ||
++       [ "$(uci -q get dhcp.${interface6_name}.interface)" != "$interface6_name" ] ||
++       [ "$(uci -q get dhcp.${interface6_name}.master)" != "1" ] ||
++       [ "$(uci -q get dhcp.${interface6_name}.ndp)" != "relay" ] ||
++       [ "$(uci -q get dhcp.${interface6_name}.ndproxy_routing)" != "0" ] ||
++       [ "$(uci -q get dhcp.${interface6_name}.ignore)" != "1" ] ||
++       [ "$(uci -q get dhcp.${interface6_name}.qmodem_ndp_relay)" != "1" ] ||
++       [ -n "$(uci -q get dhcp.${interface6_name}.ra)" ]; then
++        uci set dhcp.${interface6_name}='dhcp'
++        uci set dhcp.${interface6_name}.interface="${interface6_name}"
++        uci -q delete dhcp.${interface6_name}.ra
++        uci set dhcp.${interface6_name}.master='1'
++        uci set dhcp.${interface6_name}.ndp='relay'
++        uci set dhcp.${interface6_name}.ndproxy_routing='0'
++        uci set dhcp.${interface6_name}.ignore='1'
++        uci set dhcp.${interface6_name}.qmodem_ndp_relay='1'
++        changed=1
++    fi
++    if [ -n "$(uci -q get dhcp.lan)" ] && [ "$(uci -q get dhcp.lan.ndp)" != "relay" ]; then
++        uci set dhcp.lan.ndp='relay'
++        uci set dhcp.lan.qmodem_ndp_relay_managed='1'
++        changed=1
++    fi
++    if [ "$changed" -eq 1 ]; then
++        dhcp_reload_flag=1
++        interface6_reload_flag=1
++    fi
++}
++
++cleanup_lan_ndp_relay()
++{
++    if [ "$(uci -q get dhcp.lan.qmodem_ndp_relay_managed)" = "1" ] && ! has_qmodem_ndp_relay; then
++        if [ "$(uci -q get dhcp.lan.ra)" != "relay" ] && [ "$(uci -q get dhcp.lan.ndp)" = "relay" ]; then
++            uci -q delete dhcp.lan.ndp
++        fi
++        uci -q delete dhcp.lan.qmodem_ndp_relay_managed
++        dhcp_reload_flag=1
++    fi
++}
++
+ set_if()
+ {
+     qmodem_config_lock || return 1
+@@ -751,6 +812,7 @@ set_if()
+     dhcp_reload_flag=0
+     network_reload_flag=0
+     interface_update_flag=0
++    interface6_reload_flag=0
+     bridge_network_dirty=0
+     bridge_qmodem_dirty=0
+     #check if exist
+@@ -861,6 +923,15 @@ set_if()
+             firewall_reload_flag=1
+             m_debug "create interface $interface6_name with proto $protov6 and metric $metric"
+         fi
++        if is_l2_netdev_driver && [ "$protov6" = "dhcpv6" ]; then
++            if [ "$(uci -q get network.${interface6_name}.sourcefilter)" != "0" ]; then
++                uci set network.${interface6_name}.sourcefilter='0'
++                network_reload_flag=1
++            fi
++        elif [ "$(uci -q get network.${interface6_name}.sourcefilter)" = "0" ]; then
++            uci -q delete network.${interface6_name}.sourcefilter
++            network_reload_flag=1
++        fi
+         if [ "$ra_master" = "1" ];then
+             uci set dhcp.${interface6_name}='dhcp'
+             uci set dhcp.${interface6_name}.interface="${interface6_name}"
+@@ -868,16 +939,26 @@ set_if()
+             uci set dhcp.${interface6_name}.ndp='relay'
+             uci set dhcp.${interface6_name}.master='1'
+             uci set dhcp.${interface6_name}.ignore='1'
++            uci -q delete dhcp.${interface6_name}.qmodem_ndp_relay
+             uci set dhcp.lan.ra='relay'
+             uci set dhcp.lan.ndp='relay'
+             uci set dhcp.lan.dhcpv6='relay'
++            uci -q delete dhcp.lan.qmodem_ndp_relay_managed
+             dhcp_reload_flag=1
+         elif [ "$extend_prefix" = "1" ];then
+-            uci set network.${interface6_name}.extendprefix=1
+-            dhcpv6=$(uci -q get dhcp.${interface6_name})
+-            if [ -n "$dhcpv6" ];then
+-                uci delete dhcp.${interface6_name}
+-                dhcp_reload_flag=1
++            if [ "$(uci -q get network.${interface6_name}.extendprefix)" != "1" ]; then
++                uci set network.${interface6_name}.extendprefix=1
++                network_reload_flag=1
++            fi
++            if is_l2_netdev_driver && [ "$protov6" = "dhcpv6" ]; then
++                enable_l2_ndp_relay
++            else
++                dhcpv6=$(uci -q get dhcp.${interface6_name})
++                if [ -n "$dhcpv6" ];then
++                    uci delete dhcp.${interface6_name}
++                    dhcp_reload_flag=1
++                fi
++                cleanup_lan_ndp_relay
+             fi
+         else
+             dhcpv6=$(uci -q get dhcp.${interface6_name})
+@@ -885,17 +966,20 @@ set_if()
+                 uci delete dhcp.${interface6_name}
+                 dhcp_reload_flag=1
+             fi
++            cleanup_lan_ndp_relay
+         fi
+     else
+         if [ -n "$interfacev6" ];then
+             uci delete network.${interface6_name}
+             network_reload_flag=1
+-            dhcpv6=$(uci -q get dhcp.${interface6_name})
+-            if [ -n "$dhcpv6" ];then
+-                dhcp_reload_flag=1
+-            fi
+             m_debug "delete interface $interface6_name"
+         fi
++        dhcpv6=$(uci -q get dhcp.${interface6_name})
++        if [ -n "$dhcpv6" ];then
++            uci delete dhcp.${interface6_name}
++            dhcp_reload_flag=1
++        fi
++        cleanup_lan_ndp_relay
+     fi
+ 
+ 
+@@ -969,12 +1053,16 @@ set_if()
+     [ "$firewall_reload_flag" -eq 0 ] || uci commit firewall
+     [ "$dhcp_reload_flag" -eq 0 ] || uci commit dhcp
+     qmodem_config_unlock
++    # Reload odhcpd before bringing up the IPv6 interface so br-lan address
++    # events are proxied on the upstream L2 netdev when the prefix arrives.
++    [ "$dhcp_reload_flag" -eq 0 ] || reload_odhcpd
+     if [ "$network_reload_flag" -eq 1 ] || [ "$interface_update_flag" -eq 1 ] || [ "$bridge_network_dirty" -eq 1 ]; then
+         if [ "$bridge_network_dirty" -eq 1 ]; then /etc/init.d/network restart
+         else ifup "$interface_name"; [ "$env6" != 1 ] || ifup "$interface6_name"; fi
++    elif [ "$interface6_reload_flag" -eq 1 ] && [ "$env6" -eq 1 ]; then
++        ifup "$interface6_name"
+     fi
+     [ "$firewall_reload_flag" -eq 0 ] || /etc/init.d/firewall restart
+-    [ "$dhcp_reload_flag" -eq 0 ] || /etc/init.d/dhcp restart
+     return 0
+ }
+ 
+@@ -984,9 +1072,11 @@ flush_if()
+     network_reload_needed=0
+     qmodem_reload_needed=0
+     firewall_reload_flag=0
++    dhcp_reload_flag=0
+     config_load network
+     remove_target="$modem_config"
+     config_foreach flush_ip_cb "interface"
++    cleanup_lan_ndp_relay
+     if [ "$bridge_manager" = "misectel-interface-v1" ]; then
+         external_bridge_manager release "" || m_debug "managed bridge release failed during flush"
+     else
+@@ -1002,6 +1092,7 @@ flush_if()
+     [ "$firewall_reload_flag" -eq 0 ] || uci commit firewall
+     [ "$qmodem_reload_needed" -eq 1 ] && uci commit qmodem
+     qmodem_config_unlock
++    [ "$dhcp_reload_flag" -eq 0 ] || reload_odhcpd
+     if [ "$firewall_reload_flag" -eq 1 ]; then
+         /etc/init.d/firewall restart
+     fi
+@@ -1022,7 +1113,10 @@ flush_ip_cb()
+         for zone in $(uci -q show firewall | sed -n "s/^firewall\.\(.*\)=zone$/\1/p"); do
+             remove_from_fw_zone "$zone" "$network_cfg" && firewall_reload_flag=1
+         done
+-        uci -q delete dhcp.$network_cfg
++        if [ -n "$(uci -q get dhcp.$network_cfg)" ]; then
++            uci -q delete dhcp.$network_cfg
++            dhcp_reload_flag=1
++        fi
+         uci delete network.$network_cfg
+         network_reload_needed=1
+     fi
