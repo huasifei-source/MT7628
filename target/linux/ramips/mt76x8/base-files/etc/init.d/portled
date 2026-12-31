@@ -10,7 +10,8 @@ start_service() {
 	local map
 
 	case "$(board_name)" in
-	huasifei,shf280)
+	huasifei,shf280|\
+	huasifei,shf280-5g)
 		# PHY2=lan1, PHY3=lan2, PHY4=wan (link-changed masks 0x04/08/10)
 		map="2:green:lan1 3:green:lan2 4:green:wan"
 		;;

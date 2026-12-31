@@ -987,3 +987,11 @@ define Device/huasifei_shf280
   SUPPORTED_DEVICES += huasifei,shf280
 endef
 TARGET_DEVICES += huasifei_shf280
+
+define Device/huasifei_shf280-5g
+  $(Device/huasifei_shf280)
+  DEVICE_MODEL := SHF280-5G
+  DEVICE_PACKAGES += kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb2 kmod-usb-ohci luci-light kmod-nft-offload kmod-nf-flow kmod-nf-conntrack kmod-nft-nat
+  SUPPORTED_DEVICES := huasifei,shf280-5g
+endef
+TARGET_DEVICES += huasifei_shf280-5g

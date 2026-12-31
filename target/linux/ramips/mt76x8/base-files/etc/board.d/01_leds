@@ -50,7 +50,8 @@ hiwifi,hc5661a|\
 hiwifi,hc5761a)
 	ucidef_set_led_switch "internet" "internet" "blue:internet" "switch0" "0x10"
 	;;
-huasifei,shf280)
+huasifei,shf280|\
+huasifei,shf280-5g)
 	# port LEDs (lan1/lan2/wan) are driven by /etc/init.d/portled
 	# from the switch port state - do not set a trigger here.
 	ucidef_set_led_wlan "wlan" "WLAN" "green:wlan" "phy0tpt"
